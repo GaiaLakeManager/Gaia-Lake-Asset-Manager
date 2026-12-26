@@ -6,6 +6,14 @@ Full release history. The app itself only shows the current version — download
 
 ---
 
+### v4.53 · MINOR · 2026-12-26
+
+**Stays signed in through a page refresh; Location pages sort A–Z and have a search box; Dashboard search shows one result per asset and opens its batch card; Print & Export shows per-asset totals; Edit now returns you to the screen you came from.**
+
+Five improvements. (1) Refresh no longer logs you out: the Google sign-in (token, expiry and signed-in email) is now also kept in the browser tab's session storage, so a refresh within the token's lifetime reconnects instantly with your Administrator rights intact, and the silent re-sign-in after that passes your email to Google as a hint so it succeeds far more often. It is cleared on Sign Out and discarded when the tab or browser is closed, so after closing and reopening you sign in once as before. (2) Location pages now list asset cards A–Z by asset name (previously by Asset Number) and have a search box that filters that location's cards by name, asset number or category as you type. Each batch row on a card now also shows its last-updated date, and a card with more than one condition shows a quick breakdown such as Usable 25 · Missing 2. (3) The Dashboard search now shows one result per asset (Asset Number + Location) with its total and condition split, instead of one row per batch. Tapping a result opens that asset's batch card on its Location page, scrolled into view and briefly highlighted; an asset with a single batch also has a pencil to go straight to the Edit form. (4) Print & Export keeps an asset's batches together and adds a subtotal line under any asset with more than one batch, for example White Towels — Total 27 · Usable 25 · Missing 2. It appears in the Manifest Preview, the print manifest and both PDFs. The Excel export gets a separate Totals by Asset sheet (batches, total and a column per condition) and leaves the Assets sheet unchanged, so Excel bulk update keeps working. (5) Closing the Edit, New, Batch or Split form (Save, Back, Close or Delete) now returns you to the screen you opened it from — Dashboard, History, a Location page with its search text and scroll position — instead of always jumping to the item's Location page.
+
+---
+
 ### v4.52 · PATCH · 2026-09-25
 
 **Location/Area item cards were truncating asset names because the thumbnail image and Batch/Split buttons crowded the name onto one line — restructured so the name gets its own full-width line.**
