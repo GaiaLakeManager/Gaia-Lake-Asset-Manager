@@ -967,6 +967,7 @@ const state = {
   editingOriginal: null,        // untouched snapshot of `editing` as opened — used to detect a genuine no-op Save (see saveStandardItem)
   editorBaseAssetNumber: null,  // when adding batch / splitting, the group we're working on
   splitMode: false,
+  splitEntryId: null,   // v4.54: the single batch (record id) being split
   printSelection: { location:'all', sortBy:'name', selectedIds:new Set(), qrCategory:'all', qrLocation:'all' },
   navExpanded: {},
   selectMode: false,
@@ -1116,14 +1117,14 @@ async function logHistory(action, item){
 // separately-maintained WhatsNew.md, hosted alongside index.html. See
 // initMeta() below for how a device catches up to the current entry.
 const DEFAULT_CHANGELOG = [
-  { version:'4.53', date: nowISO(), type:'minor', summary:'Stays signed in through a page refresh; Location pages sort A\u2013Z and have a search box; Dashboard search shows one result per asset and opens its batch card; Print & Export shows per-asset totals; Edit now returns you to the screen you came from.',
-    detail:'Five improvements. (1) Refresh no longer logs you out: the Google sign-in (token, expiry and signed-in email) is now also kept in the browser tab\u2019s session storage, so a refresh within the token\u2019s lifetime reconnects instantly with your Administrator rights intact, and the silent re-sign-in after that passes your email to Google as a hint so it succeeds far more often. It is cleared on Sign Out and discarded when the tab or browser is closed, so after closing and reopening you sign in once as before. (2) Location pages now list asset cards A\u2013Z by asset name (previously by Asset Number) and have a search box that filters that location\u2019s cards by name, asset number or category as you type. Each batch row on a card now also shows its last-updated date, and a card with more than one condition shows a quick breakdown such as Usable 25 \u00b7 Missing 2. (3) The Dashboard search now shows one result per asset (Asset Number + Location) with its total and condition split, instead of one row per batch. Tapping a result opens that asset\u2019s batch card on its Location page, scrolled into view and briefly highlighted; an asset with a single batch also has a pencil to go straight to the Edit form. (4) Print & Export keeps an asset\u2019s batches together and adds a subtotal line under any asset with more than one batch, for example White Towels \u2014 Total 27 \u00b7 Usable 25 \u00b7 Missing 2. It appears in the Manifest Preview, the print manifest and both PDFs. The Excel export gets a separate Totals by Asset sheet (batches, total and a column per condition) and leaves the Assets sheet unchanged, so Excel bulk update keeps working. (5) Closing the Edit, New, Batch or Split form (Save, Back, Close or Delete) now returns you to the screen you opened it from \u2014 Dashboard, History, a Location page with its search text and scroll position \u2014 instead of always jumping to the item\u2019s Location page.' },
+  { version:'4.54', date: nowISO(), type:'minor', summary:'Split now works on one batch at a time, so batches with different dates are never merged and the quantities always add up.',
+    detail:'The old Split button worked on the whole asset number: it showed only the first record of each condition but counted every batch in the total (for example 13 + 2 = 27 for White Towels with Usable 13, Usable 12 and Missing 2), and saving it deleted all the batches and recreated one record per condition \u2014 merging separate batches and their dates, and turning a second batch of any non-Usable condition into Usable. Split is now a per-batch action: every batch row on a Location card (and every row in the Dashboard list) has its own Split button, shown when the batch has more than one piece. The form shows that batch\u2019s quantity and condition; enter how many pieces move to each other condition and the rest stay in the same record. The moved pieces become new records with the same asset number, details and photo; other batches of the asset are not touched, and the group total never changes. If the whole batch is moved, the new records replace it. Moving or leaving pieces refreshes the Updated date like any edit; purchase date and creation date are kept. The card-level Split button was removed (use + Batch for a new arrival). Split also now keeps the sub-category and remarks, which the old version dropped.' },
 ];
 
 async function initMeta(){
   let m = await idbGet('meta','version');
   if(!m){
-    m = { key:'version', version:'4.53', changelog: DEFAULT_CHANGELOG };
+    m = { key:'version', version:'4.54', changelog: DEFAULT_CHANGELOG };
     await idbPut('meta', m);
   }
   state.meta.version = m.version;
@@ -1382,7 +1383,7 @@ function navigateTo(view, loc, opts){
   state.view = view === 'locations' ? 'dashboard' : view;
   if(view==='locations') state.view='dashboard';
   if(view==='location'){ state.view='location'; state.activeLocation=loc; if(!(opts && opts.keepSearch)) locSearch=''; }
-  state.editing = null; state.splitMode=false;
+  state.editing = null; state.splitMode=false; state.splitEntryId=null;
   render();
   // The history/changelog archive is only fetched from Drive the first time the
   // History page or Settings (which shows the changelog) is opened this session —
@@ -1729,7 +1730,7 @@ function renderRosterTable(rows, groups){
       <td class="py-2 pl-1">
         <div class="flex items-center gap-1 shrink-0">
           <button data-edit-entry="${a.id}" class="p-1.5 rounded-lg hover:bg-[#F1EEE3]" title="Edit">${iconEdit()}</button>
-          <button data-split-entry="${a.assetNumber}" class="p-1.5 rounded-lg hover:bg-[#F1EEE3]" title="Split">${iconSplit()}</button>
+          ${Number(a.qty||0) > 1 ? `<button data-split-batch="${a.id}" class="p-1.5 rounded-lg hover:bg-[#F1EEE3]" title="Split this batch">${iconSplit()}</button>` : ''}
           <button data-dup-entry="${a.id}" class="p-1.5 rounded-lg hover:bg-[#F1EEE3]" title="Duplicate">${iconDup()}</button>
           <button data-del-entry="${a.id}" class="p-1.5 rounded-lg hover:bg-red-50 text-red-500" title="Delete">${iconTrash()}</button>
         </div>
@@ -1874,6 +1875,7 @@ function renderLocationView(){
         </div>
         <div class="flex items-center gap-1 shrink-0">
           <button data-edit-entry="${entry.id}" class="p-1.5 rounded-lg hover:bg-[#F1EEE3]" title="Edit">${iconEdit()}</button>
+          ${Number(entry.qty||0) > 1 ? `<button data-split-batch="${entry.id}" class="p-1.5 rounded-lg hover:bg-[#F1EEE3]" title="Split this batch into other conditions">${iconSplit()}</button>` : ''}
           <button data-dup-entry="${entry.id}" class="p-1.5 rounded-lg hover:bg-[#F1EEE3]" title="Duplicate">${iconDup()}</button>
           <button data-del-entry="${entry.id}" class="p-1.5 rounded-lg hover:bg-red-50 text-red-500" title="Delete">${iconTrash()}</button>
         </div>
@@ -1896,7 +1898,6 @@ function renderLocationView(){
           <div class="w-20 h-20 rounded-xl overflow-hidden bg-[#F1EEE3] shrink-0 flex items-center justify-center text-[#c9c3ac]">${img}</div>
           <div class="flex gap-2 shrink-0 ml-auto">
             <button data-batch="${key}" class="text-[11px] px-2.5 py-1 rounded-lg border border-[#E2DFD3] font-medium hover:bg-[#F1EEE3]">+ Batch</button>
-            <button data-split="${key}" class="text-[11px] px-2.5 py-1 rounded-lg theme-bg text-white font-medium">Split</button>
           </div>
         </div>
         <div class="flex gap-4">
@@ -2055,6 +2056,7 @@ function openEditor(entry, opts){
   // fresh creation against, and it should always save.
   state.editingOriginal = entry ? JSON.parse(JSON.stringify(entry)) : null;
   state.splitMode = !!opts.split;
+  state.splitEntryId = opts.split ? (opts.splitId || (entry && entry.id) || null) : null;
   state.editorBaseAssetNumber = opts.baseAssetNumber || (entry ? entry.assetNumber : null);
   state.editorIsBatch = !!opts.batch;
   state.view = 'editor';
@@ -2148,7 +2150,7 @@ function handleQrScanResult(text){
 
 function renderEditorView(){
   const e = state.editing;
-  const heading = state.splitMode ? 'Split Item Condition' : (state.editorIsBatch ? 'Add New Batch' : (e.id ? 'Edit Item' : 'New Item'));
+  const heading = state.splitMode ? 'Split Batch' : (state.editorIsBatch ? 'Add New Batch' : (e.id ? 'Edit Item' : 'New Item'));
 
   return `
   <div class="space-y-4 max-w-3xl mx-auto">
@@ -2270,40 +2272,40 @@ function renderStandardForm(e){
   `;
 }
 
+/* v4.54: Split now works on ONE batch (a single record) instead of merging every
+   batch of the asset number. Pieces moved to another condition become new records
+   (same asset number, details and photo); what is left stays in this batch with
+   its own condition. Other batches of the asset are never touched. */
 function renderSplitForm(e){
-  const group = state.assets.filter(a=>a.assetNumber===state.editorBaseAssetNumber);
-  const totalQty = group.reduce((s,a)=>s+Number(a.qty||0),0);
-  const otherConditions = CONDITIONS.filter(c=>c.key!=='Usable');
-  const usableMeta = condMeta('Usable');
-
-  const otherRows = otherConditions.map(c=>{
-    const existing = group.find(g=>g.condition===c.key);
-    return `<div class="flex items-center gap-3">
+  const batch = state.assets.find(a=>a.id===state.splitEntryId);
+  if(!batch){
+    return `<p class="text-sm text-[#8a8471]">This batch no longer exists.</p>
+    <div class="pt-3"><button data-action="back" class="px-5 py-2.5 rounded-xl border border-[#E2DFD3] text-sm font-medium hover:bg-[#F1EEE3]">Back</button></div>`;
+  }
+  const own = batch.condition;
+  const ownMeta = condMeta(own);
+  const qty = Number(batch.qty||0);
+  const rows = CONDITIONS.filter(c=>c.key!==own).map(c=>`<div class="flex items-center gap-3">
       <span class="w-24 text-xs font-medium px-2 py-1 rounded-full ${c.cls} text-center">${c.key}</span>
-      <input data-split-qty="${c.key}" type="number" min="0" step="1" max="${totalQty}" class="inp flex-1" value="${existing?existing.qty:0}"/>
-    </div>`;
-  }).join('');
-
-  const usableExisting = group.find(g=>g.condition==='Usable');
-  const otherSum = otherConditions.reduce((s,c)=>{ const ex=group.find(g=>g.condition===c.key); return s+(ex?Number(ex.qty):0); },0);
-  const usableDefault = usableExisting ? usableExisting.qty : Math.max(0, totalQty - otherSum);
-
+      <input data-split-qty="${c.key}" type="number" min="0" step="1" max="${qty}" class="inp flex-1" value="0"/>
+    </div>`).join('');
   return `
     <div class="space-y-1 mb-2">
-      <p class="text-sm text-[#635e4d]">Asset: <span class="font-mono font-semibold">${state.editorBaseAssetNumber}</span> — ${escapeHtml(group[0]?.name||'')}</p>
-      <p class="text-xs text-[#8a8471]">Every item starts as Usable. Enter a quantity for any other condition below and Usable is deducted automatically — it always equals the group's total.</p>
+      <p class="text-sm text-[#635e4d]">Asset: <span class="font-mono font-semibold">${escapeHtml(batch.assetNumber)}</span> — ${escapeHtml(batch.name||'')}</p>
+      <p class="text-sm text-[#635e4d]">This batch: <span class="font-semibold">${qty} × ${escapeHtml(own)}</span> · updated ${fmtDate(batch.lastUpdated)}</p>
+      <p class="text-xs text-[#8a8471]">Enter how many pieces of this batch to move to another condition. The rest stay ${escapeHtml(own)}. Your other batches of this asset are not touched.</p>
     </div>
 
     <div class="flex items-center gap-3">
-      <span class="w-24 text-xs font-medium px-2 py-1 rounded-full ${usableMeta.cls} text-center">Usable</span>
-      <input id="split-usable-display" type="number" class="inp flex-1 bg-[#F7F5EF] text-[#8a8471] font-semibold" value="${usableDefault}" readonly tabindex="-1"/>
+      <span class="w-24 text-xs font-medium px-2 py-1 rounded-full ${ownMeta.cls} text-center">${escapeHtml(own)}</span>
+      <input id="split-usable-display" type="number" class="inp flex-1 bg-[#F7F5EF] text-[#8a8471] font-semibold" value="${qty}" readonly tabindex="-1"/>
     </div>
 
-    <div class="space-y-3 pt-1">${otherRows}</div>
+    <div class="space-y-3 pt-1">${rows}</div>
 
     <div class="flex items-center justify-between pt-2 text-sm">
-      <span class="text-[#8a8471]">Group Total</span>
-      <span id="split-total-check" class="font-mono font-semibold theme-text">${usableDefault} + ${otherSum} = ${totalQty}</span>
+      <span class="text-[#8a8471]">Batch Total</span>
+      <span id="split-total-check" class="font-mono font-semibold theme-text">${qty} + 0 = ${qty}</span>
     </div>
     <div class="flex flex-wrap gap-3 pt-3 border-t border-[#EFEBDD]">
       <button data-action="save-split" class="theme-bg text-white px-5 py-2.5 rounded-xl text-sm font-medium">Save Split</button>
@@ -2504,44 +2506,42 @@ async function deleteCurrentItem(){
 }
 
 async function saveSplit(){
-  const base = state.editorBaseAssetNumber;
-  const group = state.assets.filter(a=>a.assetNumber===base);
-  const rep = group[0];
-  const totalAllowed = group.reduce((s,a)=>s+Number(a.qty||0),0);
-
-  const rows = document.querySelectorAll('[data-split-qty]');
-  let otherSum = 0;
-  const values = {};
-  rows.forEach(r=>{
+  const batch = state.assets.find(a=>a.id===state.splitEntryId);
+  if(!batch){ showToast('That batch no longer exists.','error'); leaveEditor(); return; }
+  const batchQty = Number(batch.qty||0);
+  const values = {}; let moved = 0;
+  document.querySelectorAll('[data-split-qty]').forEach(r=>{
     const v = Math.max(0, parseInt(r.value,10)||0);
-    values[r.getAttribute('data-split-qty')] = v;
-    otherSum += v;
+    if(v > 0) values[r.getAttribute('data-split-qty')] = v;
+    moved += v;
   });
-  const usableQty = totalAllowed - otherSum;
-  if(usableQty < 0){
-    showToast(`Those quantities total ${otherSum}, which is more than the group's ${totalAllowed} pieces.`,'error');
+  if(moved <= 0){ showToast('Enter a quantity for at least one other condition.','error'); return; }
+  if(moved > batchQty){
+    showToast(`Those quantities total ${moved}, which is more than this batch's ${batchQty} pieces.`,'error');
     return;
   }
-  values['Usable'] = usableQty;
-
-  // remove old entries for this group, then recreate one entry per non-zero condition
-  for(const g of group){ await idbDelete('assets', g.id); }
-  state.assets = state.assets.filter(a=>a.assetNumber!==base);
-
   const nowIso = nowISO();
+  const remaining = batchQty - moved;
+  if(remaining > 0){
+    // what is left stays in this same record (same id, same condition)
+    const kept = Object.assign({}, batch, { qty: remaining, lastUpdated: nowIso });
+    await idbPut('assets', kept);
+    const idx = state.assets.findIndex(a=>a.id===batch.id);
+    if(idx >= 0) state.assets[idx] = kept;
+    await logHistory('split', kept);
+  } else {
+    // the whole batch was moved — the new per-condition records below replace it
+    await idbDelete('assets', batch.id);
+    state.assets = state.assets.filter(a=>a.id!==batch.id);
+  }
   for(const [cond, qty] of Object.entries(values)){
-    if(qty<=0) continue;
-    const entry = {
-      id: uuid(), assetNumber: base, name: rep.name, category: rep.category, location: rep.location,
-      qty, condition: cond, purchasePrice: rep.purchasePrice, purchaseDate: rep.purchaseDate,
-      vendor: rep.vendor, notes: rep.notes, imageSrc: rep.imageSrc, lastUpdated: nowIso, createdAt: rep.createdAt||nowIso
-    };
+    const entry = Object.assign({}, batch, { id: uuid(), qty, condition: cond, lastUpdated: nowIso, createdAt: batch.createdAt||nowIso });
     await idbPut('assets', entry);
     state.assets.push(entry);
     await logHistory('split', entry);
   }
-  showToast('Item split saved.');
-  leaveEditor(rep.location);
+  showToast('Batch split saved.');
+  leaveEditor(batch.location);
 }
 
 /* ---------------------------------------------------------------------------
@@ -2612,10 +2612,10 @@ function bindViewEvents(){
     const clearBtn = document.getElementById('rf-clear');
     if(clearBtn) clearBtn.addEventListener('click', ()=>{ dashFilters = { assetNumber:'', assetName:'', location:'', category:'', condition:'' }; render(); });
   })();
-  document.querySelectorAll('[data-split-entry]').forEach(b=>b.addEventListener('click', ()=>{
-    const base = b.getAttribute('data-split-entry');
-    const rep = state.assets.find(a=>a.assetNumber===base);
-    if(rep) openEditor(rep, { split:true, baseAssetNumber: base });
+  // v4.54: Split works on ONE batch (record) at a time — see renderSplitForm/saveSplit.
+  document.querySelectorAll('[data-split-batch]').forEach(b=>b.addEventListener('click', ()=>{
+    const entry = state.assets.find(a=>a.id===b.getAttribute('data-split-batch'));
+    if(entry) openEditor(entry, { split:true, splitId: entry.id, baseAssetNumber: entry.assetNumber });
   }));
 
   // location card actions
@@ -2654,11 +2654,6 @@ function bindViewEvents(){
     moveAssetImageToDeletedFolder(entry, remaining);
     showToast('Entry deleted.','info');
     render();
-  }));
-  document.querySelectorAll('[data-split]').forEach(b=>b.addEventListener('click', ()=>{
-    const base = b.getAttribute('data-split');
-    const rep = state.assets.find(a=>a.assetNumber===base);
-    openEditor(rep, { split:true, baseAssetNumber: base });
   }));
   document.querySelectorAll('[data-batch]').forEach(b=>b.addEventListener('click', ()=>{
     const base = b.getAttribute('data-batch');
@@ -2749,8 +2744,8 @@ function bindViewEvents(){
   if(mobileClearBtn) mobileClearBtn.addEventListener('click', clearMobileImage);
   document.querySelectorAll('[data-split-qty]').forEach(inp=>{
     inp.addEventListener('input', ()=>{
-      const group = state.assets.filter(a=>a.assetNumber===state.editorBaseAssetNumber);
-      const totalQty = group.reduce((s,a)=>s+Number(a.qty||0),0);
+      const splitBatch = state.assets.find(a=>a.id===state.splitEntryId);
+      const totalQty = splitBatch ? Number(splitBatch.qty||0) : 0;
       let sum = 0;
       document.querySelectorAll('[data-split-qty]').forEach(r=>{ sum += Math.max(0, parseInt(r.value,10)||0); });
       const usable = totalQty - sum;

@@ -6,6 +6,14 @@ Full release history. The app itself only shows the current version — download
 
 ---
 
+### v4.54 · MINOR · 2026-12-26
+
+**Split now works on one batch at a time, so batches with different dates are never merged and the quantities always add up.**
+
+The old Split button worked on the whole asset number: it showed only the first record of each condition but counted every batch in the total (for example 13 + 2 = 27 for White Towels with Usable 13, Usable 12 and Missing 2), and saving it deleted all the batches and recreated one record per condition — merging separate batches and their dates, and turning a second batch of any non-Usable condition into Usable. Split is now a per-batch action: every batch row on a Location card (and every row in the Dashboard list) has its own Split button, shown when the batch has more than one piece. The form shows that batch's quantity and condition; enter how many pieces move to each other condition and the rest stay in the same record. The moved pieces become new records with the same asset number, details and photo; other batches of the asset are not touched, and the group total never changes. If the whole batch is moved, the new records replace it. Moving or leaving pieces refreshes the Updated date like any edit; purchase date and creation date are kept. The card-level Split button was removed (use + Batch for a new arrival). Split also now keeps the sub-category and remarks, which the old version dropped.
+
+---
+
 ### v4.53 · MINOR · 2026-12-26
 
 **Stays signed in through a page refresh; Location pages sort A–Z and have a search box; Dashboard search shows one result per asset and opens its batch card; Print & Export shows per-asset totals; Edit now returns you to the screen you came from.**
